@@ -281,7 +281,7 @@ class _TabNotificarState extends State<TabNotificar> {
                     leading: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: _colorTipo(n['tipo']).withOpacity(0.2),
+                        color: _colorTipo(n['tipo']).withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
@@ -315,7 +315,7 @@ class _TabNotificarState extends State<TabNotificar> {
                     ),
                   ),
                 );
-              }).toList(),
+              }),
           ],
         ),
       ),

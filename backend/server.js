@@ -79,6 +79,58 @@ app.get('/', (req, res) => {
 // ============================================================
 // 🔥 RESUMEN GENERAL (KPIs)
 // ============================================================
+// ============================================================
+// 📊 ESTADÍSTICAS DE ACTIVIDAD DIARIA ANÓNIMA
+// ============================================================
+app.get('/api/admin/actividad-diaria', async (req, res) => {
+
+    res.set('Cache-Control', 'no-store');
+
+    const clave = process.env.DASHBOARD_STATS_KEY;
+
+    if (!clave || req.headers.authorization !== `Bearer ${clave}`) {
+        return res.status(401).json({
+            error: 'No autorizado'
+        });
+    }
+
+    try {
+
+        const resultado = await pool.query(`
+            WITH calendario AS (
+                SELECT
+                    (NOW() AT TIME ZONE 'America/Costa_Rica')::date
+                    - n AS fecha
+                FROM generate_series(0, 89) AS g(n)
+            )
+            SELECT
+                c.fecha::text AS fecha,
+                COALESCE(a.conexiones, 0)::text AS conexiones
+            FROM calendario c
+            LEFT JOIN public.actividad_diaria_anonima a
+                ON a.fecha = c.fecha
+            ORDER BY c.fecha ASC
+        `);
+
+        console.log(
+            '>>> 📊 [DASHBOARD] Estadísticas de actividad consultadas'
+        );
+
+        res.json(resultado.rows);
+
+    } catch (error) {
+
+        console.error(
+            '>>> ❌ [DASHBOARD ACTIVIDAD]',
+            error.message
+        );
+
+        res.status(500).json({
+            error: 'No se pudieron consultar las estadísticas'
+        });
+    }
+});
+
 app.get('/api/admin/resumen', async (req, res) => {
     try {
         const usuarios = await pool.query('SELECT COUNT(*) FROM usuarios');

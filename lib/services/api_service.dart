@@ -3,6 +3,27 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
 class ApiService {
+
+  // ===== ACTIVIDAD DIARIA ANÓNIMA =====
+  static Future<List<dynamic>> getActividadDiaria() async {
+
+    const clave = String.fromEnvironment('DASHBOARD_STATS_KEY');
+
+    final res = await http.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/actividad-diaria',
+      ),
+      headers: {
+        'Authorization': 'Bearer $clave',
+      },
+    ).timeout(const Duration(seconds: 15));
+
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as List<dynamic>;
+    }
+
+    throw Exception('Error actividad diaria: ${res.statusCode}');
+  }
   // ===== RESUMEN =====
   static Future<Map<String, dynamic>> getResumen() async {
     final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.resumen}'));
@@ -238,5 +259,32 @@ class ApiService {
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}');
     }
+  }
+
+  // ============================================================
+  // 🔥 TESTERS
+  // ============================================================
+  static Future<Map<String, dynamic>> getTestersEstadoGlobal() async {
+    final r = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/api/tester/estado-global'),
+    );
+    if (r.statusCode == 200) return jsonDecode(r.body);
+    throw Exception('Error al cargar estado global de testers');
+  }
+
+  static Future<Map<String, dynamic>> getTestersCupo() async {
+    final r = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/api/tester/cupo'),
+    );
+    if (r.statusCode == 200) return jsonDecode(r.body);
+    throw Exception('Error al cargar cupo de testers');
+  }
+
+  static Future<List<dynamic>> getTestersLista() async {
+    final r = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/api/tester/lista'),
+    );
+    if (r.statusCode == 200) return jsonDecode(r.body);
+    throw Exception('Error al cargar lista de testers');
   }
 }

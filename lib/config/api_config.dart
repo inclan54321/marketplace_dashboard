@@ -1,8 +1,8 @@
 class ApiConfig {
   // ============================================================
-  // 🔥 BACKEND LOCAL DEL DASHBOARD (puerto 3001)
+  // 🔥 BACKEND DEL DASHBOARD EN RAILWAY (https)
   // ============================================================
-  static const String baseUrl = 'http://192.168.100.248:3001';
+  static const String baseUrl = 'https://marketplacedashboard-production.up.railway.app';
 
   static const String resumen = '/api/admin/resumen';
   static const String usuarios = '/api/admin/usuarios';

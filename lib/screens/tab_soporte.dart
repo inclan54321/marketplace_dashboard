@@ -16,7 +16,7 @@ class _TabSoporteState extends State<TabSoporte>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -37,9 +37,11 @@ class _TabSoporteState extends State<TabSoporte>
           indicatorColor: Colors.white,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
+          isScrollable: true,
           tabs: const [
             Tab(text: 'Nuevos', icon: Icon(Icons.fiber_new, size: 20)),
             Tab(text: 'Respondidos', icon: Icon(Icons.check_circle, size: 20)),
+            Tab(text: 'Testers', icon: Icon(Icons.people, size: 20)),
           ],
         ),
       ),
@@ -48,6 +50,7 @@ class _TabSoporteState extends State<TabSoporte>
         children: const [
           _ListaSoporte(respondidos: false),
           _ListaSoporte(respondidos: true),
+          _VistaTesters(),
         ],
       ),
     );
@@ -208,6 +211,176 @@ class _ListaSoporteState extends State<_ListaSoporte>
           );
         },
       ),
+    );
+  }
+}
+
+// ============================================================
+// 🔥 VISTA DE TESTERS
+// ============================================================
+class _VistaTesters extends StatefulWidget {
+  const _VistaTesters();
+
+  @override
+  State<_VistaTesters> createState() => _VistaTestersState();
+}
+
+class _VistaTestersState extends State<_VistaTesters> {
+  bool _loading = true;
+  Map<String, dynamic> _global = {};
+  Map<String, dynamic> _cupo = {};
+  List<dynamic> _testers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _loading = true);
+    try {
+      final global = await ApiService.getTestersEstadoGlobal();
+      final cupo = await ApiService.getTestersCupo();
+      final lista = await ApiService.getTestersLista();
+
+      setState(() {
+        _global = global;
+        _cupo = cupo;
+        _testers = lista;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            elevation: 3,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  const Text(
+                    'Cupo de Testers',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildStat('Total', '${_cupo['total'] ?? 0}', Colors.blue),
+                      _buildStat('Límite', '${_cupo['limite'] ?? 20}', Colors.grey),
+                      _buildStat('Disponibles', '${_cupo['disponibles'] ?? 0}', Colors.green),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            elevation: 3,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Progreso de la Prueba',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      Icon(
+                        _global['prueba_completa'] == true
+                            ? Icons.check_circle
+                            : Icons.hourglass_bottom,
+                        color: _global['prueba_completa'] == true
+                            ? Colors.green
+                            : Colors.orange,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _buildFilaProgreso('Días transcurridos',
+                      '${_global['dias_prueba'] ?? 0} / ${_global['minimo_dias'] ?? 14}'),
+                  const SizedBox(height: 8),
+                  _buildFilaProgreso('Testers con 14+ días',
+                      '${_global['cumplen_14_dias'] ?? 0} / ${_global['minimo_testers'] ?? 12}'),
+                  const SizedBox(height: 8),
+                  _buildFilaProgreso('Conectados hoy',
+                      '${_global['conectados_hoy'] ?? 0} / ${_global['total_testers'] ?? 0}'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Lista de Testers',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          if (_testers.isEmpty)
+            const Center(child: Text('No hay testers registrados'))
+          else
+            ..._testers.map((t) => Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.indigo.withValues(alpha: 0.1),
+                      child: const Icon(Icons.person, color: Colors.indigo),
+                    ),
+                    title: Text(t['nombre'] ?? 'Sin nombre'),
+                    subtitle: Text(
+                      'Días: ${t['dias_conectado'] ?? 0} | Números: ${t['numeros_elegidos'] ?? 'N/A'}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStat(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color),
+        ),
+        Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+
+  Widget _buildFilaProgreso(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 14)),
+        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+      ],
     );
   }
 }
