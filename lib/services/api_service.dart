@@ -3,6 +3,13 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
 class ApiService {
+  static const String _clave =
+      String.fromEnvironment('DASHBOARD_STATS_KEY');
+
+  static Map<String, String> get _headers => {
+        'Authorization': 'Bearer $_clave',
+        'Content-Type': 'application/json',
+      };
 
   // ===== ACTIVIDAD DIARIA ANÓNIMA =====
   static Future<List<dynamic>> getActividadDiaria() async {
@@ -26,14 +33,14 @@ class ApiService {
   }
   // ===== RESUMEN =====
   static Future<Map<String, dynamic>> getResumen() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.resumen}'));
+    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.resumen}'), headers: _headers);
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
 
   // ===== USUARIOS =====
   static Future<List<dynamic>> getUsuarios() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.usuarios}'));
+    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.usuarios}'), headers: _headers);
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -48,7 +55,7 @@ class ApiService {
 
   // ===== PRODUCTOS =====
   static Future<List<dynamic>> getProductos() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.productos}'));
+    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.productos}'), headers: _headers);
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -116,6 +123,78 @@ class ApiService {
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
+  }
+
+  // ===== ADMINISTRAR SANCIONES REALES =====
+
+  static Future<void> corregirAsistencia(
+    String uid, {
+    required String tipo,
+    bool todas = false,
+  }) async {
+    final res = await http.post(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/usuarios/$uid/asistencia/corregir',
+      ),
+      headers: _headers,
+      body: jsonEncode({
+        'tipo': tipo,
+        'todas': todas,
+      }),
+    );
+
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  static Future<void> eliminarSancion(
+    String uid, {
+    required String tipo,
+    required String id,
+  }) async {
+    final res = await http.delete(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/usuarios/$uid/sanciones/$tipo/$id',
+      ),
+      headers: _headers,
+    );
+
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  static Future<void> levantarSuspension(
+    String uid,
+    String id,
+  ) async {
+    final res = await http.post(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/usuarios/$uid/suspensiones/$id/levantar',
+      ),
+      headers: _headers,
+    );
+
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  static Future<void> anularTardanza(
+    String uid,
+    String id,
+  ) async {
+    final res = await http.post(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/usuarios/$uid/tardanzas/$id/anular',
+      ),
+      headers: _headers,
+    );
+
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}: ${res.body}');
+    }
   }
 
   // ===== ACCIONES DE USUARIO (sanciones) =====

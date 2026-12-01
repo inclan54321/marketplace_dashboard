@@ -339,6 +339,129 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
     }
   }
 
+  bool _modificandoSancion = false;
+
+  Future<void> _confirmarCorreccion({
+    required String titulo,
+    required String mensaje,
+    required Future<void> Function() accion,
+  }) async {
+    if (_modificandoSancion) return;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titulo),
+        content: Text(mensaje),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true ||
+        !mounted ||
+        _modificandoSancion) {
+      return;
+    }
+
+    setState(() => _modificandoSancion = true);
+
+    try {
+      await accion();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Modificación realizada'),
+          backgroundColor: Colors.green,
+        ),
+      );
+
+      await _cargar();
+
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Error: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _modificandoSancion = false);
+      }
+    }
+  }
+
+  Future<void> _corregirContador(
+    String tipo, {
+    bool todas = false,
+  }) async {
+    final nombre = tipo == 'tardanza'
+        ? 'llegadas tardías'
+        : 'ausencias';
+
+    await _confirmarCorreccion(
+      titulo: 'Corregir $nombre',
+      mensaje: todas
+          ? '¿Eliminar todas las $nombre acumuladas del contador?'
+          : '¿Restar una unidad del contador de $nombre?',
+      accion: () => ApiService.corregirAsistencia(
+        widget.usuario['uid'],
+        tipo: tipo,
+        todas: todas,
+      ),
+    );
+  }
+
+  Future<void> _eliminarSancion(
+    Map<String, dynamic> sancion,
+  ) async {
+    final tipo = sancion['tipo'].toString();
+
+    await _confirmarCorreccion(
+      titulo: 'Eliminar $tipo',
+      mensaje:
+          'Esta sanción se eliminará del historial y '
+          'dejará de contar como antecedente. '
+          'Esta operación no se puede deshacer.',
+      accion: () => ApiService.eliminarSancion(
+        widget.usuario['uid'],
+        tipo: tipo,
+        id: sancion['id'].toString(),
+      ),
+    );
+  }
+
+  Future<void> _levantarSuspension(
+    Map<String, dynamic> sancion,
+  ) async {
+    await _confirmarCorreccion(
+      titulo: 'Levantar suspensión',
+      mensaje:
+          'Se finalizará esta suspensión inmediatamente, '
+          'pero se conservará como antecedente.',
+      accion: () => ApiService.levantarSuspension(
+        widget.usuario['uid'],
+        sancion['id'].toString(),
+      ),
+    );
+  }
+
   // ==================== HELPERS ====================
 
   Color _colorEstado(String? estado) {
@@ -505,6 +628,157 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
             ),
             const SizedBox(height: 20),
 
+            // ===== ASISTENCIA Y SANCIONES =====
+            const Text(
+              '⏰ Asistencia y sanciones',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                Expanded(
+                  child: _statCard(
+                    'Tardanzas',
+                    '${_detalle!['asistencia']?['llegadas_tarde'] ?? 0}/3',
+                    Icons.schedule,
+                    Colors.orange,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _statCard(
+                    'Ausencias',
+                    '${_detalle!['asistencia']?['ausencias'] ?? 0}',
+                    Icons.event_busy,
+                    Colors.red,
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 8),
+
+            Row(
+              children: [
+                Expanded(
+                  child: _statCard(
+                    'Advertencias',
+                    '${_detalle!['advertencias_activas'] ?? 0}/3',
+                    Icons.warning_amber,
+                    Colors.orange,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _statCard(
+                    'Suspensiones',
+                    '${_detalle!['total_suspensiones'] ?? 0}/3',
+                    Icons.block,
+                    Colors.red,
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+
+            _accionBtn(
+              'Restar una tardanza',
+              Icons.remove_circle_outline,
+              Colors.orange,
+              () => _corregirContador('tardanza'),
+            ),
+
+            _accionBtn(
+              'Eliminar tardanzas acumuladas',
+              Icons.delete_outline,
+              Colors.orange,
+              () => _corregirContador(
+                'tardanza',
+                todas: true,
+              ),
+            ),
+
+            _accionBtn(
+              'Restar una ausencia',
+              Icons.remove_circle_outline,
+              Colors.red,
+              () => _corregirContador('ausencia'),
+            ),
+
+            _accionBtn(
+              'Eliminar ausencias acumuladas',
+              Icons.delete_outline,
+              Colors.red,
+              () => _corregirContador(
+                'ausencia',
+                todas: true,
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            if ((_detalle!['tardanzas_pendientes']
+                    as List? ?? []).isNotEmpty) ...[
+
+              const Text(
+                '⏳ Tardanzas pendientes de contabilizar',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              ...(_detalle!['tardanzas_pendientes']
+                  as List).map((t) {
+
+                return Card(
+                  color: Colors.orange.shade50,
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.timer_outlined,
+                      color: Colors.orange,
+                    ),
+                    title: Text(
+                      'Encuentro #${t['encuentro_id']}',
+                    ),
+                    subtitle: Text(
+                      'Se contabilizará: '
+                      '${_fechaFormateada(t['contabilizar_desde'])}',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Anular tardanza',
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.red,
+                      ),
+                      onPressed: () =>
+                          _confirmarCorreccion(
+                        titulo: 'Anular tardanza pendiente',
+                        mensaje:
+                            'Esta tardanza no se sumará '
+                            'al contador ni generará sanciones.',
+                        accion: () =>
+                            ApiService.anularTardanza(
+                          widget.usuario['uid'],
+                          t['id'].toString(),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+
+            const SizedBox(height: 20),
+
             // ===== ACCIONES =====
             const Text(
               '🎯 Acciones',
@@ -577,12 +851,73 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
                     ),
                     title: Text(
                       s['tipo'].toString().toUpperCase(),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
+
+                    trailing: s['tipo'] == 'baneo'
+                        ? null
+                        : PopupMenuButton<String>(
+                            icon: const Icon(Icons.more_vert),
+                            enabled: !_modificandoSancion,
+                            onSelected: (opcion) {
+                              final sancion =
+                                  Map<String, dynamic>.from(s);
+
+                              if (opcion == 'eliminar') {
+                                _eliminarSancion(sancion);
+                              }
+
+                              if (opcion == 'levantar') {
+                                _levantarSuspension(sancion);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (s['tipo'] == 'suspension' &&
+                                  s['activa'] == true)
+                                const PopupMenuItem(
+                                  value: 'levantar',
+                                  child: Text(
+                                    'Levantar suspensión',
+                                  ),
+                                ),
+                              const PopupMenuItem(
+                                value: 'eliminar',
+                                child: Text(
+                                  'Eliminar del historial',
+                                  style: TextStyle(
+                                    color: Colors.red,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(s['motivo'] ?? ''),
+
+                        const SizedBox(height: 4),
+
+                        Text(
+                          s['activa'] == true
+                              ? 'Activa'
+                              : 'Inactiva / finalizada',
+                          style: TextStyle(
+                            color: s['activa'] == true
+                                ? Colors.red
+                                : Colors.grey,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+
+                        if (s['fecha_fin'] != null)
+                          Text(
+                            'Finaliza: '
+                            '${_fechaFormateada(s['fecha_fin'])}',
+                          ),
+
                         const SizedBox(height: 4),
                         Text(
                           _fechaFormateada(s['fecha_inicio']),

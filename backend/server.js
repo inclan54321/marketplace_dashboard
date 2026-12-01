@@ -26,6 +26,22 @@ const port = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
+function verificarDashboard(req, res, next) {
+    const clave = process.env.DASHBOARD_STATS_KEY;
+
+    if (!clave ||
+        req.headers.authorization !== `Bearer ${clave}`) {
+        return res.status(401).json({
+            error: 'No autorizado'
+        });
+    }
+
+    next();
+}
+
+app.use('/api/admin', verificarDashboard);
+app.use('/api/tester', verificarDashboard);
+
 // ===== CONEXIÓN A POSTGRESQL =====
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -451,20 +467,126 @@ app.get('/api/admin/usuarios/:uid/detalle', async (req, res) => {
             [uid]
         );
 
-        // 4. Historial de sanciones
-        const sancionesResult = await pool.query(
-            `SELECT * FROM sanciones_usuarios 
-             WHERE usuario_id = $1 
-             ORDER BY fecha_inicio DESC 
-             LIMIT 20`,
-            [uid]
+        // 4. Historial real de sanciones
+        const sancionesResult = await pool.query(`
+            SELECT
+                id,
+                'advertencia' AS tipo,
+                motivo,
+                fecha AS fecha_inicio,
+                NULL::timestamptz AS fecha_fin,
+                activa
+            FROM advertencias_usuarios
+            WHERE usuario_id = $1
+
+            UNION ALL
+
+            SELECT
+                id,
+                'suspension' AS tipo,
+                motivo,
+                inicio AS fecha_inicio,
+                fin AS fecha_fin,
+                COALESCE(fin > NOW(), FALSE) AS activa
+            FROM suspensiones_usuarios
+            WHERE usuario_id = $1
+
+            UNION ALL
+
+            SELECT
+                id,
+                'baneo' AS tipo,
+                motivo,
+                fecha AS fecha_inicio,
+                NULL::timestamptz AS fecha_fin,
+                TRUE AS activa
+            FROM usuarios_baneados
+            WHERE uid = $1
+
+            ORDER BY fecha_inicio DESC
+        `, [uid]);
+
+        // 5. Contabilidad de asistencia
+        const asistenciaResult = await pool.query(`
+            SELECT
+                total_encuentros,
+                llegadas_tarde,
+                ausencias,
+                minutos_tarde_acumulados
+            FROM contabilidad_asistencia
+            WHERE usuario_id = $1
+        `, [uid]);
+
+        // 6. Tardanzas pendientes de contabilizar
+        const pendientesResult = await pool.query(`
+            SELECT
+                id,
+                encuentro_id,
+                minutos_antes,
+                contabilizar_desde
+            FROM eventos_tardanza
+            WHERE usuario_id = $1
+              AND contabilizado = FALSE
+              AND contabilizar_desde IS NOT NULL
+            ORDER BY contabilizar_desde
+        `, [uid]);
+
+        const sanciones = sancionesResult.rows;
+
+        const advertenciasActivas = sanciones.filter(
+            s => s.tipo === 'advertencia' &&
+                 s.activa === true
+        ).length;
+
+        const suspensiones = sanciones.filter(
+            s => s.tipo === 'suspension'
         );
 
+        const sancionActual =
+            sanciones.find(s => s.tipo === 'baneo') ||
+            sanciones.find(s =>
+                s.tipo === 'suspension' &&
+                s.activa === true
+            ) ||
+            sanciones.find(s =>
+                s.tipo === 'advertencia' &&
+                s.activa === true
+            );
+
+        const usuario = userResult.rows[0];
+
+        usuario.estado_cuenta = sancionActual
+            ? {
+                baneo: 'baneado',
+                suspension: 'suspendido',
+                advertencia: 'advertido'
+              }[sancionActual.tipo]
+            : 'activo';
+
+        usuario.motivo_sancion =
+            sancionActual?.motivo ?? null;
+
+        usuario.fecha_fin_sancion =
+            sancionActual?.fecha_fin ?? null;
+
+        res.set('Cache-Control', 'no-store');
+
         res.json({
-            usuario: userResult.rows[0],
-            total_productos: parseInt(productosResult.rows[0].count),
-            total_denuncias: parseInt(denunciasResult.rows[0].count),
-            sanciones: sancionesResult.rows,
+            usuario,
+            total_productos:
+                parseInt(productosResult.rows[0].count),
+            total_denuncias:
+                parseInt(denunciasResult.rows[0].count),
+            sanciones,
+            asistencia: asistenciaResult.rows[0] || {
+                total_encuentros: 0,
+                llegadas_tarde: 0,
+                ausencias: 0,
+                minutos_tarde_acumulados: 0
+            },
+            advertencias_activas: advertenciasActivas,
+            total_suspensiones: suspensiones.length,
+            tardanzas_pendientes: pendientesResult.rows
         });
     } catch (error) {
         console.error('Error en detalle usuario:', error);
@@ -475,6 +597,222 @@ app.get('/api/admin/usuarios/:uid/detalle', async (req, res) => {
 // ============================================================
 // 🔥 ENVIAR MENSAJE DIRECTO AL USUARIO
 // ============================================================
+// ============================================================
+// ADMINISTRAR CONTADORES DE ASISTENCIA
+// ============================================================
+app.post('/api/admin/usuarios/:uid/asistencia/corregir',
+    async (req, res) => {
+
+        const { uid } = req.params;
+        const { tipo, todas } = req.body;
+
+        const columnas = {
+            tardanza: 'llegadas_tarde',
+            ausencia: 'ausencias'
+        };
+
+        if (!Object.hasOwn(columnas, tipo)) {
+            return res.status(400).json({
+                error: 'Tipo de asistencia inválido'
+            });
+        }
+
+        const columna = columnas[tipo];
+
+        try {
+            const resultado = await pool.query(`
+                UPDATE contabilidad_asistencia
+                SET ${columna} =
+                    CASE
+                        WHEN $2::boolean THEN 0
+                        ELSE GREATEST(
+                            COALESCE(${columna}, 0) - 1,
+                            0
+                        )
+                    END,
+                    ultima_actualizacion = NOW()
+                WHERE usuario_id = $1
+                RETURNING *
+            `, [uid, todas === true]);
+
+            console.log(
+                '>>> [ADMIN] Contador corregido:',
+                uid,
+                tipo,
+                todas === true ? 'todas' : 'una'
+            );
+
+            res.json({
+                success: true,
+                asistencia: resultado.rows[0] || null
+            });
+
+        } catch (error) {
+            console.error(
+                'Error corrigiendo asistencia:',
+                error.message
+            );
+
+            res.status(500).json({
+                error: 'No se pudo corregir el contador'
+            });
+        }
+    }
+);
+
+// ============================================================
+// ELIMINAR ADVERTENCIA O SUSPENSIÓN INDIVIDUAL
+// ============================================================
+app.delete('/api/admin/usuarios/:uid/sanciones/:tipo/:id',
+    async (req, res) => {
+
+        const { uid, tipo, id } = req.params;
+
+        const tablas = {
+            advertencia: 'advertencias_usuarios',
+            suspension: 'suspensiones_usuarios'
+        };
+
+        if (!Object.hasOwn(tablas, tipo)) {
+            return res.status(400).json({
+                error: 'Tipo de sanción inválido'
+            });
+        }
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                error: 'ID inválido'
+            });
+        }
+
+        try {
+            const resultado = await pool.query(`
+                DELETE FROM ${tablas[tipo]}
+                WHERE id = $1
+                  AND usuario_id = $2
+                RETURNING id
+            `, [id, uid]);
+
+            if (resultado.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Sanción no encontrada'
+                });
+            }
+
+            console.log(
+                '>>> [ADMIN] Sanción eliminada:',
+                uid,
+                tipo,
+                id
+            );
+
+            res.json({ success: true });
+
+        } catch (error) {
+            console.error(
+                'Error eliminando sanción:',
+                error.message
+            );
+
+            res.status(500).json({
+                error: 'No se pudo eliminar la sanción'
+            });
+        }
+    }
+);
+
+// ============================================================
+// LEVANTAR SUSPENSIÓN SIN ELIMINAR EL ANTECEDENTE
+// ============================================================
+app.post('/api/admin/usuarios/:uid/suspensiones/:id/levantar',
+    async (req, res) => {
+
+        const { uid, id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                error: 'ID inválido'
+            });
+        }
+
+        try {
+            const resultado = await pool.query(`
+                UPDATE suspensiones_usuarios
+                SET fin = NOW()
+                WHERE id = $1
+                  AND usuario_id = $2
+                  AND fin > NOW()
+                RETURNING id
+            `, [id, uid]);
+
+            if (resultado.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Suspensión activa no encontrada'
+                });
+            }
+
+            res.json({ success: true });
+
+        } catch (error) {
+            console.error(
+                'Error levantando suspensión:',
+                error.message
+            );
+
+            res.status(500).json({
+                error: 'No se pudo levantar la suspensión'
+            });
+        }
+    }
+);
+
+// ============================================================
+// ANULAR TARDANZA DIFERIDA
+// ============================================================
+app.post('/api/admin/usuarios/:uid/tardanzas/:id/anular',
+    async (req, res) => {
+
+        const { uid, id } = req.params;
+
+        if (!/^\d+$/.test(id)) {
+            return res.status(400).json({
+                error: 'ID inválido'
+            });
+        }
+
+        try {
+            const resultado = await pool.query(`
+                UPDATE eventos_tardanza
+                SET contabilizado = TRUE,
+                    contabilizar_desde = NULL
+                WHERE id = $1
+                  AND usuario_id = $2
+                  AND contabilizado = FALSE
+                  AND contabilizar_desde IS NOT NULL
+                RETURNING id
+            `, [id, uid]);
+
+            if (resultado.rowCount === 0) {
+                return res.status(409).json({
+                    error: 'La tardanza ya fue procesada o no existe'
+                });
+            }
+
+            res.json({ success: true });
+
+        } catch (error) {
+            console.error(
+                'Error anulando tardanza:',
+                error.message
+            );
+
+            res.status(500).json({
+                error: 'No se pudo anular la tardanza'
+            });
+        }
+    }
+);
+
 app.post('/api/admin/usuarios/:uid/mensaje', async (req, res) => {
     try {
         const { uid } = req.params;
