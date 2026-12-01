@@ -6,10 +6,14 @@ class ApiService {
   static const String _clave =
       String.fromEnvironment('DASHBOARD_STATS_KEY');
 
-  static Map<String, String> get _headers => {
-        'Authorization': 'Bearer $_clave',
-        'Content-Type': 'application/json',
-      };
+  static Map<String, String> get _headers {
+    print('>>> [AUTH DASHBOARD] Longitud clave: ${_clave.length}');
+
+    return {
+      'Authorization': 'Bearer $_clave',
+      'Content-Type': 'application/json',
+    };
+  }
 
   // ===== ACTIVIDAD DIARIA ANÓNIMA =====
   static Future<List<dynamic>> getActividadDiaria() async {

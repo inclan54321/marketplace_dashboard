@@ -28,6 +28,18 @@ app.use(express.json());
 
 function verificarDashboard(req, res, next) {
     const clave = process.env.DASHBOARD_STATS_KEY;
+    const recibido = req.headers.authorization || '';
+
+    console.log('>>> [AUTH DASHBOARD]', {
+        ruta: req.originalUrl,
+        claveConfigurada: !!clave,
+        longitudClaveServidor: clave?.length || 0,
+        encabezadoRecibido: !!recibido,
+        longitudClaveRecibida: recibido.startsWith('Bearer ')
+            ? recibido.slice(7).length
+            : 0,
+        coincide: recibido === `Bearer ${clave}`
+    });
 
     if (!clave ||
         req.headers.authorization !== `Bearer ${clave}`) {
