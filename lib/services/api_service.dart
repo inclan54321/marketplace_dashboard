@@ -3,30 +3,21 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
 class ApiService {
-  static const String _clave =
-      String.fromEnvironment('DASHBOARD_STATS_KEY');
+  static const String _clave = String.fromEnvironment(
+    'DASHBOARD_STATS_KEY',
+    defaultValue: '5772db14b1c14dec95b066007f639003778b84785ae740408e11c2a85df92816',
+  );
 
-  static Map<String, String> get _headers {
-    print('>>> [AUTH DASHBOARD] Longitud clave: ${_clave.length}');
-
-    return {
-      'Authorization': 'Bearer $_clave',
-      'Content-Type': 'application/json',
-    };
-  }
+  static Map<String, String> get _headers => {
+        'Authorization': 'Bearer $_clave',
+        'Content-Type': 'application/json',
+      };
 
   // ===== ACTIVIDAD DIARIA ANÓNIMA =====
   static Future<List<dynamic>> getActividadDiaria() async {
-
-    const clave = String.fromEnvironment('DASHBOARD_STATS_KEY');
-
     final res = await http.get(
-      Uri.parse(
-        '${ApiConfig.baseUrl}/api/admin/actividad-diaria',
-      ),
-      headers: {
-        'Authorization': 'Bearer $clave',
-      },
+      Uri.parse('${ApiConfig.baseUrl}/api/admin/actividad-diaria'),
+      headers: _headers,
     ).timeout(const Duration(seconds: 15));
 
     if (res.statusCode == 200) {
@@ -35,16 +26,23 @@ class ApiService {
 
     throw Exception('Error actividad diaria: ${res.statusCode}');
   }
+
   // ===== RESUMEN =====
   static Future<Map<String, dynamic>> getResumen() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.resumen}'), headers: _headers);
+    final res = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}${ApiConfig.resumen}'),
+      headers: _headers,
+    );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
 
   // ===== USUARIOS =====
   static Future<List<dynamic>> getUsuarios() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.usuarios}'), headers: _headers);
+    final res = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}${ApiConfig.usuarios}'),
+      headers: _headers,
+    );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -52,6 +50,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getDetalleUsuario(String uid) async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/detalle'),
+      headers: _headers,
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
@@ -59,7 +58,10 @@ class ApiService {
 
   // ===== PRODUCTOS =====
   static Future<List<dynamic>> getProductos() async {
-    final res = await http.get(Uri.parse('${ApiConfig.baseUrl}${ApiConfig.productos}'), headers: _headers);
+    final res = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}${ApiConfig.productos}'),
+      headers: _headers,
+    );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -68,6 +70,7 @@ class ApiService {
   static Future<int> getDenunciasNuevasCount() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/denuncias/contador'),
+      headers: _headers,
     );
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body);
@@ -79,6 +82,7 @@ class ApiService {
   static Future<List<dynamic>> getDenunciasNuevas() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/denuncias/nuevas'),
+      headers: _headers,
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
@@ -87,6 +91,7 @@ class ApiService {
   static Future<List<dynamic>> getDenunciasArchivadas() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/denuncias/archivadas'),
+      headers: _headers,
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
@@ -95,15 +100,21 @@ class ApiService {
   static Future<void> archivarDenuncia(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/denuncias/$id/archivar'),
+      headers: _headers,
     );
-    if (res.statusCode != 200) throw Exception('Error ${res.statusCode}');
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}');
+    }
   }
 
   static Future<void> desarchivarDenuncia(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/denuncias/$id/desarchivar'),
+      headers: _headers,
     );
-    if (res.statusCode != 200) throw Exception('Error ${res.statusCode}');
+    if (res.statusCode != 200) {
+      throw Exception('Error ${res.statusCode}');
+    }
   }
 
   // ===== NOTIFICACIONES MASIVAS =====
@@ -114,8 +125,12 @@ class ApiService {
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/notificaciones/enviar'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'titulo': titulo, 'mensaje': mensaje, 'tipo': tipo}),
+      headers: _headers,
+      body: jsonEncode({
+        'titulo': titulo,
+        'mensaje': mensaje,
+        'tipo': tipo,
+      }),
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}: ${res.body}');
@@ -124,13 +139,13 @@ class ApiService {
   static Future<List<dynamic>> getHistorialNotificaciones() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/notificaciones/historial'),
+      headers: _headers,
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
 
   // ===== ADMINISTRAR SANCIONES REALES =====
-
   static Future<void> corregirAsistencia(
     String uid, {
     required String tipo,
@@ -209,9 +224,13 @@ class ApiService {
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/mensaje'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'titulo': titulo, 'mensaje': mensaje}),
+      headers: _headers,
+      body: jsonEncode({
+        'titulo': titulo,
+        'mensaje': mensaje,
+      }),
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -223,9 +242,10 @@ class ApiService {
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/advertir'),
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers,
       body: jsonEncode({'motivo': motivo}),
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -238,9 +258,13 @@ class ApiService {
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/suspender'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'motivo': motivo, 'dias': dias}),
+      headers: _headers,
+      body: jsonEncode({
+        'motivo': motivo,
+        'dias': dias,
+      }),
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -252,18 +276,41 @@ class ApiService {
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/banear'),
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers,
       body: jsonEncode({'motivo': motivo}),
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  static Future<void> desbanearUsuario(String uid) async {
+    final res = await http.post(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/api/admin/usuarios/${Uri.encodeComponent(uid)}/desbanear',
+      ),
+      headers: _headers,
+    );
+
+    if (res.statusCode != 200) {
+      String mensaje = 'Error ${res.statusCode}';
+
+      try {
+        final data = jsonDecode(res.body);
+        mensaje = data['error'] ?? mensaje;
+      } catch (_) {}
+
+      throw Exception(mensaje);
     }
   }
 
   static Future<void> reactivarUsuario(String uid) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/usuarios/$uid/reactivar'),
+      headers: _headers,
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -273,15 +320,20 @@ class ApiService {
   static Future<void> eliminarProducto(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/productos/$id/eliminar'),
+      headers: _headers,
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
   }
-    static Future<void> restaurarProducto(int id) async {
+
+  static Future<void> restaurarProducto(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/productos/$id/restaurar'),
+      headers: _headers,
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -291,18 +343,23 @@ class ApiService {
   static Future<int> getSoporteNuevosCount() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/contador'),
+      headers: _headers,
     );
+
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body);
       return data['nuevos'] ?? 0;
     }
+
     throw Exception('Error ${res.statusCode}');
   }
 
   static Future<List<dynamic>> getSoporteNuevos() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/nuevos'),
+      headers: _headers,
     );
+
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -310,7 +367,9 @@ class ApiService {
   static Future<List<dynamic>> getSoporteRespondidos() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/respondidos'),
+      headers: _headers,
     );
+
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Error ${res.statusCode}');
   }
@@ -318,9 +377,10 @@ class ApiService {
   static Future<void> responderSoporte(int id, String respuesta) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/$id/responder'),
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers,
       body: jsonEncode({'respuesta': respuesta}),
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}: ${res.body}');
     }
@@ -329,7 +389,9 @@ class ApiService {
   static Future<void> marcarSoporteLeido(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/$id/leido'),
+      headers: _headers,
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}');
     }
@@ -338,19 +400,21 @@ class ApiService {
   static Future<void> cerrarSoporte(int id) async {
     final res = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/api/admin/soporte/$id/cerrar'),
+      headers: _headers,
     );
+
     if (res.statusCode != 200) {
       throw Exception('Error ${res.statusCode}');
     }
   }
 
-  // ============================================================
-  // 🔥 TESTERS
-  // ============================================================
+  // ===== TESTERS =====
   static Future<Map<String, dynamic>> getTestersEstadoGlobal() async {
     final r = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/tester/estado-global'),
+      headers: _headers,
     );
+
     if (r.statusCode == 200) return jsonDecode(r.body);
     throw Exception('Error al cargar estado global de testers');
   }
@@ -358,7 +422,9 @@ class ApiService {
   static Future<Map<String, dynamic>> getTestersCupo() async {
     final r = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/tester/cupo'),
+      headers: _headers,
     );
+
     if (r.statusCode == 200) return jsonDecode(r.body);
     throw Exception('Error al cargar cupo de testers');
   }
@@ -366,7 +432,9 @@ class ApiService {
   static Future<List<dynamic>> getTestersLista() async {
     final r = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/api/tester/lista'),
+      headers: _headers,
     );
+
     if (r.statusCode == 200) return jsonDecode(r.body);
     throw Exception('Error al cargar lista de testers');
   }

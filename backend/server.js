@@ -459,7 +459,7 @@ app.get('/api/admin/usuarios/:uid/detalle', async (req, res) => {
         // 1. Info del usuario
         const userResult = await pool.query(
             `SELECT uid, email, nombre, telefono, foto_perfil, 
-                    estado_cuenta, motivo_sancion, fecha_fin_sancion
+                    estado_cuenta, motivo_sancion, fecha_fin_sancion, baneado
              FROM usuarios WHERE uid = $1`,
             [uid]
         );
@@ -567,7 +567,10 @@ app.get('/api/admin/usuarios/:uid/detalle', async (req, res) => {
 
         const usuario = userResult.rows[0];
 
-        usuario.estado_cuenta = sancionActual
+        usuario.estado_cuenta = (usuario.baneado === true ||
+            usuario.estado_cuenta === 'baneado')
+            ? 'baneado'
+            : sancionActual
             ? {
                 baneo: 'baneado',
                 suspension: 'suspendido',
@@ -1059,6 +1062,127 @@ app.post('/api/admin/usuarios/:uid/banear', async (req, res) => {
 // ============================================================
 // 🔥 REACTIVAR USUARIO
 // ============================================================
+app.post('/api/admin/usuarios/:uid/desbanear', async (req, res) => {
+    const { uid } = req.params;
+    let db;
+    let habilitado = false;
+
+    try {
+        db = await pool.connect();
+        await db.query('BEGIN');
+
+        const q = (sql) => db.query(sql, [uid]);
+
+        const { rows: [u] } = await q(
+            'SELECT baneado, estado_cuenta FROM usuarios WHERE uid = $1 FOR UPDATE'
+        );
+
+        const ban = await q(
+            'SELECT id FROM usuarios_baneados WHERE uid = $1 FOR UPDATE'
+        );
+
+        if (!u || !(u.baneado ||
+            u.estado_cuenta === 'baneado' ||
+            ban.rowCount)) {
+
+            await db.query('ROLLBACK');
+
+            return res.status(409).json({
+                error: 'No hay un baneo vigente para ese usuario'
+            });
+        }
+
+        // Conservar el historial de desbaneos
+        await db.query(`
+            CREATE TABLE IF NOT EXISTS historial_desbaneos (
+                id BIGSERIAL PRIMARY KEY,
+                uid TEXT NOT NULL,
+                fecha TIMESTAMPTZ DEFAULT NOW(),
+                datos JSONB NOT NULL
+            )
+        `);
+
+        // Archivar y reiniciar las suspensiones acumuladas
+        await q(`
+            WITH s AS (
+                DELETE FROM suspensiones_usuarios
+                WHERE usuario_id = $1
+                RETURNING *
+            ), b AS (
+                DELETE FROM usuarios_baneados
+                WHERE uid = $1
+                RETURNING *
+            )
+            INSERT INTO historial_desbaneos (uid, datos)
+            SELECT uid, jsonb_build_object(
+                'fecha_baneo', fecha_baneo,
+                'motivo', motivo_sancion,
+                'baneos', (SELECT jsonb_agg(b) FROM b),
+                'suspensiones', (SELECT jsonb_agg(s) FROM s)
+            )
+            FROM usuarios
+            WHERE uid = $1
+        `);
+
+        // Desactivar sanciones administrativas
+        await q(`
+            UPDATE sanciones_usuarios
+            SET activa = FALSE
+            WHERE usuario_id = $1
+              AND activa = TRUE
+              AND tipo IN ('baneo', 'suspension')
+        `);
+
+        // Restablecer la cuenta
+        await q(`
+            UPDATE usuarios
+            SET baneado = FALSE,
+                fecha_baneo = NULL,
+                estado_cuenta = 'activo',
+                motivo_sancion = NULL,
+                fecha_fin_sancion = NULL
+            WHERE uid = $1
+        `);
+
+        // Habilitar Firebase si está deshabilitado
+        const auth = require('firebase-admin/auth').getAuth();
+        const cuenta = await auth.getUser(uid);
+
+        if (cuenta.disabled) {
+            await auth.updateUser(uid, {
+                disabled: false
+            });
+
+            habilitado = true;
+        }
+
+        await db.query('COMMIT');
+
+        console.log('>>> ✅ Usuario desbaneado:', uid);
+
+        return res.json({
+            success: true,
+            mensaje: 'Usuario desbaneado y suspensiones reiniciadas'
+        });
+
+    } catch (e) {
+        if (db) {
+            await db.query('ROLLBACK').catch(() => {});
+        }
+
+        console.error('>>> ❌ Error desbaneando:', uid, e);
+
+        return res.status(500).json({
+            error: habilitado
+                ? 'Firebase habilitado. Revisá PostgreSQL antes de volver a ingresar.'
+                : 'No se completó el desbaneo. Revisá los logs del dashboard.'
+        });
+
+    } finally {
+        db?.release();
+    }
+});
+
 app.post('/api/admin/usuarios/:uid/reactivar', async (req, res) => {
     try {
         const { uid } = req.params;

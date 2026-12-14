@@ -99,14 +99,32 @@ class _TabUsuariosState extends State<TabUsuarios> {
                           itemBuilder: (_, i) {
                             final u = _filtrados[i];
                             final nombre = (u['nombre'] ?? 'Sin nombre').toString();
+                            final foto = (u['foto_perfil'] ?? '').toString().trim();
+                            final tieneFoto = RegExp(
+                              r'^/uploads/[0-9]+-[0-9]+[.](webp|jpe?g|png|avif)$',
+                              caseSensitive: false,
+                            ).hasMatch(foto);
+
+                            final inicial = Text(
+                              nombre.isNotEmpty ? nombre[0].toUpperCase() : '?',
+                              style: const TextStyle(color: Colors.indigo),
+                            );
+
                             return ListTile(
                               onTap: () => _abrirDetalle(u),
                               leading: CircleAvatar(
                                 backgroundColor: Colors.indigo.shade100,
-                                child: Text(
-                                  nombre.isNotEmpty ? nombre[0].toUpperCase() : '?',
-                                  style: const TextStyle(color: Colors.indigo),
-                                ),
+                                child: tieneFoto
+                                    ? ClipOval(
+                                        child: Image.network(
+                                          'https://mimarketplace-production.up.railway.app$foto',
+                                          width: 40,
+                                          height: 40,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => inicial,
+                                        ),
+                                      )
+                                    : inicial,
                               ),
                               title: Text(nombre),
                               subtitle: Text(u['email'] ?? ''),

@@ -523,6 +523,15 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
     final u = _detalle!['usuario'];
     final estado = u['estado_cuenta'] ?? 'activo';
     final nombre = (u['nombre'] ?? 'Sin nombre').toString();
+    final foto = (u['foto_perfil'] ?? '').toString().trim();
+    final tieneFoto = RegExp(
+      r'^/uploads/[0-9]+-[0-9]+[.](webp|jpe?g|png|avif)$',
+      caseSensitive: false,
+    ).hasMatch(foto);
+    final inicial = Text(
+      nombre.isNotEmpty ? nombre[0].toUpperCase() : '?',
+      style: const TextStyle(fontSize: 40, color: Colors.indigo),
+    );
 
     return RefreshIndicator(
       onRefresh: _cargar,
@@ -539,13 +548,17 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
                   CircleAvatar(
                     radius: 50,
                     backgroundColor: Colors.indigo.shade100,
-                    child: Text(
-                      nombre.isNotEmpty ? nombre[0].toUpperCase() : '?',
-                      style: const TextStyle(
-                        fontSize: 40,
-                        color: Colors.indigo,
-                      ),
-                    ),
+                    child: tieneFoto
+                        ? ClipOval(
+                            child: Image.network(
+                              'https://mimarketplace-production.up.railway.app$foto',
+                              width: 100,
+                              height: 100,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => inicial,
+                            ),
+                          )
+                        : inicial,
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -809,7 +822,29 @@ class _DetalleUsuarioScreenState extends State<DetalleUsuarioScreen> {
               Colors.black,
               _banear,
             ),
-            if (estado != 'activo')
+            if (estado == 'baneado')
+              _accionBtn(
+                'Desbanear usuario',
+                Icons.lock_open,
+                Colors.green,
+                () async {
+                  await _confirmarCorreccion(
+                    titulo: 'Desbanear usuario',
+                    mensaje:
+                        '¿Deseas desbanear a este usuario?\n\n'
+                        '• Se habilitará su cuenta en Firebase.\n'
+                        '• Se eliminará el baneo permanente.\n'
+                        '• Se eliminarán las suspensiones vigentes.\n'
+                        '• El contador de suspensiones volverá a 0 de 3.\n'
+                        '• Se conservará el historial archivado.\n\n'
+                        'Las advertencias no serán modificadas.',
+                    accion: () => ApiService.desbanearUsuario(
+                      widget.usuario['uid'].toString(),
+                    ),
+                  );
+                },
+              )
+            else if (estado != 'activo')
               _accionBtn(
                 'Reactivar',
                 Icons.check_circle,
